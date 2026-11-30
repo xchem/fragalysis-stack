@@ -115,6 +115,71 @@ class BuildSecurityWorkflowTest(unittest.TestCase):
         )
         self.assertNotIn("TRIGGER_AWX", run_env)
 
+    def test_detects_new_security_commits_before_the_build(self):
+        names = [step.get("name") for step in self.build["steps"]]
+        self.assertLess(
+            names.index("Detect new security commits"), names.index("Build")
+        )
+        detect = _step(self.build, "Detect new security commits")
+        self.assertEqual(detect["id"], "changes")
+        run = detect["run"]
+        # The commit of each source image is the newest commit
+        # on the 'security' branch before the image was created.
+        self.assertIn("skopeo inspect", run)
+        self.assertIn(".Created", run)
+        self.assertIn("sha=security&until=", run)
+        # The previous commits come from the labels of the ':security' stack image.
+        self.assertIn("/fragalysis-stack:security", detect["env"]["STACK_IMAGE"])
+        self.assertIn(".Labels", run)
+        self.assertIn('echo "changed=', run)
+
+    def test_records_the_security_commits_as_image_labels(self):
+        labels = _step(self.build, "Build")["with"]["labels"]
+        self.assertIn(
+            "fragalysis-stack.security.backend-sha="
+            "${{ steps.changes.outputs.be_sha }}",
+            labels,
+        )
+        self.assertIn(
+            "fragalysis-stack.security.frontend-sha="
+            "${{ steps.changes.outputs.fe_sha }}",
+            labels,
+        )
+        run = _step(self.build, "Detect new security commits")["run"]
+        self.assertIn("fragalysis-stack.security.backend-sha", run)
+        self.assertIn("fragalysis-stack.security.frontend-sha", run)
+
+    def test_build_job_exposes_the_change_outputs(self):
+        outputs = self.build["outputs"]
+        for name in ("changed", "be_sha", "be_previous_sha", "fe_sha", "fe_previous_sha"):
+            self.assertEqual(
+                outputs[name], "${{ steps.changes.outputs.%s }}" % name
+            )
+        self.assertEqual(outputs["notify"], "${{ steps.vars.outputs.notify }}")
+
+    def test_notification_is_controlled_by_its_own_secret(self):
+        vars_step = _step(self.build, "Initialise workflow variables")
+        self.assertEqual(
+            vars_step["env"]["SLACK_NOTIFY_SECURITY_WEBHOOK"],
+            "${{ secrets.SLACK_NOTIFY_SECURITY_WEBHOOK }}",
+        )
+        self.assertIn('"notify=', vars_step["run"])
+
+    def test_notifies_slack_only_when_there_are_new_commits(self):
+        notify = self.workflow["jobs"]["notify-security"]
+        self.assertEqual(notify["needs"], ["build", "deploy-security"])
+        condition = " ".join(notify["if"].split())
+        self.assertIn("!cancelled()", condition)
+        self.assertIn("needs.build.outputs.changed == 'true'", condition)
+        self.assertIn("needs.build.outputs.notify == 'true'", condition)
+        self.assertIn("needs.build.outputs.push == 'true'", condition)
+        self.assertIn("needs.deploy-security.result != 'failure'", condition)
+        slack = _step(notify, "Notify Slack")
+        self.assertEqual(
+            slack["env"]["WEBHOOK"], "${{ secrets.SLACK_NOTIFY_SECURITY_WEBHOOK }}"
+        )
+        self.assertIn("curl", slack["run"])
+
     def test_never_deploys_to_staging_or_production(self):
         text = WORKFLOW.read_text(encoding="utf-8")
         self.assertIsNone(re.search(r"(Staging|Production) Fragalysis Stack", text))
