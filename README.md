@@ -95,8 +95,25 @@ to production (issue #139).
 6. The workflow runs the **Security Fragalysis Stack** AWX Job Template
    on the developer AWX server. The job deploys the dated image to the
    `security-stack` Namespace of the developer cluster.
+7. If the build has new patches, the workflow sends a message to Slack.
 
 The workflow never deploys to staging or production.
+
+### New patches
+
+The workflow finds the `security` branch commit of each source image.
+This is the newest commit on the branch before the image was created.
+The workflow records the two commits as labels of the stack image: -
+
+- `fragalysis-stack.security.backend-sha`
+- `fragalysis-stack.security.frontend-sha`
+
+Each build compares its commits with the labels of the previous `security` stack image.
+If a commit is different, the build has new patches.
+The Slack message lists the new commits of each repository.
+If the previous image has no labels, the message lists the commits that are not in `production`.
+
+The workflow builds and deploys the image every day, also when there are no new patches.
 
 You can also start the workflow manually from the
 [Actions](https://github.com/xchem/fragalysis-stack/actions/workflows/build-security.yaml) tab.
@@ -108,6 +125,8 @@ The workflow needs these repository secrets: -
 
 - `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`, to push the images
 - `TRIGGER_SECURITY_AWX`, set to `yes`, to deploy the images
+- `SLACK_NOTIFY_SECURITY_WEBHOOK`, a Slack [incoming webhook] URL,
+  to send a message when the build has new patches
 
 It also needs the repository environment `awx/fragalysis-security`,
 with the secrets `AWX_HOST`, `AWX_USER` and `AWX_USER_PASSWORD`
@@ -130,3 +149,4 @@ Steps 1 and 2 also merge the patches back into `staging` and update `security`.
 
 [backend]: https://github.com/xchem/fragalysis-backend
 [frontend]: https://github.com/xchem/fragalysis-frontend
+[incoming webhook]: https://api.slack.com/messaging/webhooks
