@@ -14,6 +14,11 @@ name: build security
 # GitHub runs 'schedule' triggers only from the default branch ('master').
 # The schedule runs after the daily backend build (05:30 UTC).
 #
+# The workflow records the 'security' branch commit of each source image
+# as a label of the stack image. If a commit is different from the commit
+# in the previous ':security' stack image, the build has new patches,
+# and the workflow sends a notification to Slack.
+#
 # This workflow never deploys to staging or production.
 # See the "Security builds" section of README.md.
 
@@ -28,6 +33,9 @@ name: build security
 # TRIGGER_SECURITY_AWX    optional - set to 'yes' to deploy the security image via AWX.
 #                                    You also need the repository environment
 #                                    'awx/fragalysis-security'.
+# SLACK_NOTIFY_SECURITY_WEBHOOK
+#                         optional - a Slack incoming webhook URL. If set, the workflow
+#                                    sends a message when the build has new patches.
 #
 # -----------
 # Environment (GitHub Environments)
@@ -51,20 +59,30 @@ env:
   BE_NAMESPACE: xchem
   FE_NAMESPACE: xchem
   STACK_NAMESPACE: xchem
+  # The GitHub repositories of the source images
+  BE_REPOSITORY: xchem/fragalysis-backend
+  FE_REPOSITORY: xchem/fragalysis-frontend
 
 jobs:
   build:
     runs-on: ubuntu-latest
     outputs:
       deploy: ${{ steps.vars.outputs.deploy }}
+      notify: ${{ steps.vars.outputs.notify }}
       push: ${{ steps.vars.outputs.push }}
       tag: ${{ steps.vars.outputs.tag }}
+      changed: ${{ steps.changes.outputs.changed }}
+      be_sha: ${{ steps.changes.outputs.be_sha }}
+      be_previous_sha: ${{ steps.changes.outputs.be_previous_sha }}
+      fe_sha: ${{ steps.changes.outputs.fe_sha }}
+      fe_previous_sha: ${{ steps.changes.outputs.fe_previous_sha }}
     steps:
     - name: Initialise workflow variables
       id: vars
       env:
         DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
         TRIGGER_SECURITY_AWX: ${{ secrets.TRIGGER_SECURITY_AWX }}
+        SLACK_NOTIFY_SECURITY_WEBHOOK: ${{ secrets.SLACK_NOTIFY_SECURITY_WEBHOOK }}
       run: |
         # STACK_NAMESPACE
         STACK_NAMESPACE="${{ env.STACK_NAMESPACE }}"
@@ -85,8 +103,48 @@ jobs:
         echo deploy=${{ env.TRIGGER_SECURITY_AWX == 'yes' }}
         echo "deploy=${{ env.TRIGGER_SECURITY_AWX == 'yes' }}" >> "$GITHUB_OUTPUT"
 
+        # Do we notify, i.e. is SLACK_NOTIFY_SECURITY_WEBHOOK defined?
+        echo notify=${{ env.SLACK_NOTIFY_SECURITY_WEBHOOK != '' }}
+        echo "notify=${{ env.SLACK_NOTIFY_SECURITY_WEBHOOK != '' }}" >> "$GITHUB_OUTPUT"
+
     - name: Checkout
       uses: actions/checkout@v4
+
+    - name: Detect new security commits
+      id: changes
+      env:
+        GH_TOKEN: ${{ github.token }}
+        STACK_IMAGE: ${{ steps.vars.outputs.STACK_NAMESPACE }}/fragalysis-stack:security
+      run: |
+        # Prints the 'security' branch commit that IMAGE was built from.
+        # This is the newest commit on the branch before the image was created.
+        image_commit() {
+          local repository=$1 image=$2 created
+          created=$(skopeo inspect --no-tags "docker://${image}" | jq -r '.Created | sub("\\.[0-9]+"; "")')
+          gh api "repos/${repository}/commits?sha=security&until=${created}&per_page=1" --jq '.[0].sha'
+        }
+
+        # The labels of the previous stack image ('{}' if there is no image)
+        LABELS=$(skopeo inspect --no-tags "docker://${STACK_IMAGE}" | jq -c '.Labels // {}') || LABELS='{}'
+        BE_PREVIOUS_SHA=$(echo "${LABELS}" | jq -r '.["fragalysis-stack.security.backend-sha"] // ""')
+        FE_PREVIOUS_SHA=$(echo "${LABELS}" | jq -r '.["fragalysis-stack.security.frontend-sha"] // ""')
+
+        BE_SHA=$(image_commit "${{ env.BE_REPOSITORY }}" "${{ env.BE_NAMESPACE }}/fragalysis-backend:${{ env.BE_IMAGE_TAG }}")
+        FE_SHA=$(image_commit "${{ env.FE_REPOSITORY }}" "${{ env.FE_NAMESPACE }}/fragalysis-frontend:${{ env.FE_IMAGE_TAG }}")
+
+        CHANGED=false
+        if [ "${BE_SHA}" != "${BE_PREVIOUS_SHA}" ] || [ "${FE_SHA}" != "${FE_PREVIOUS_SHA}" ]; then CHANGED=true; fi
+
+        echo "backend ${BE_PREVIOUS_SHA:-(none)} -> ${BE_SHA}"
+        echo "frontend ${FE_PREVIOUS_SHA:-(none)} -> ${FE_SHA}"
+        echo "changed=${CHANGED}"
+        {
+          echo "be_sha=${BE_SHA}"
+          echo "be_previous_sha=${BE_PREVIOUS_SHA}"
+          echo "fe_sha=${FE_SHA}"
+          echo "fe_previous_sha=${FE_PREVIOUS_SHA}"
+          echo "changed=${CHANGED}"
+        } >> "$GITHUB_OUTPUT"
 
     - name: Display build args
       run: |
@@ -104,6 +162,10 @@ jobs:
         tags: |
           ${{ steps.vars.outputs.STACK_NAMESPACE }}/fragalysis-stack:${{ steps.vars.outputs.tag }}
           ${{ steps.vars.outputs.STACK_NAMESPACE }}/fragalysis-stack:security
+        # The next build compares its commits with these labels
+        labels: |
+          fragalysis-stack.security.backend-sha=${{ steps.changes.outputs.be_sha }}
+          fragalysis-stack.security.frontend-sha=${{ steps.changes.outputs.fe_sha }}
         build-args: |
           BE_NAMESPACE=${{ env.BE_NAMESPACE }}
           BE_IMAGE_TAG=${{ env.BE_IMAGE_TAG }}
@@ -151,3 +213,53 @@ jobs:
         template-user-password: ${{ secrets.AWX_USER_PASSWORD }}
         template-var: stack_image_tag
         template-var-value: ${{ needs.build.outputs.tag }}
+
+  notify-security:
+    # Tells the developers on Slack that the security build has new patches.
+    # The job runs after the deployment, or when the workflow does not deploy.
+    needs:
+    - build
+    - deploy-security
+    if: |
+      !cancelled() &&
+      needs.build.outputs.push == 'true' &&
+      needs.build.outputs.changed == 'true' &&
+      needs.build.outputs.notify == 'true' &&
+      needs.deploy-security.result != 'failure'
+    runs-on: ubuntu-latest
+    steps:
+    - name: Notify Slack
+      env:
+        GH_TOKEN: ${{ github.token }}
+        WEBHOOK: ${{ secrets.SLACK_NOTIFY_SECURITY_WEBHOOK }}
+        TAG: ${{ needs.build.outputs.tag }}
+        DEPLOYED: ${{ needs.deploy-security.result == 'success' }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        # Prints a Slack list of the new commits in REPOSITORY, from FROM to TO.
+        # If there is no FROM commit, it lists the commits that are not in 'production'.
+        new_commits() {
+          local repository=$1 from=$2 to=$3
+          if [ "${from}" == "${to}" ]; then return; fi
+          if [ -z "${from}" ]; then from=production; fi
+          echo "*<https://github.com/${repository}/compare/${from}...${to}|${repository}>*"
+          gh api "repos/${repository}/compare/${from}...${to}" --jq '.commits[]
+            | "• `\(.sha[0:7])` \(.commit.message | split("\n")[0]
+            | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;"))"'
+          echo
+        }
+
+        TEXT="The security stack image \`${TAG}\` has new patches to test."
+        if [ "${DEPLOYED}" == "true" ]; then
+          TEXT+=" The image is deployed to the developer cluster."
+        fi
+        TEXT+=" See the <${RUN_URL}|build> for the vulnerability scan."
+        TEXT+=$'\n\n'
+        TEXT+=$(new_commits "${{ env.BE_REPOSITORY }}" "${{ needs.build.outputs.be_previous_sha }}" "${{ needs.build.outputs.be_sha }}")
+        TEXT+=$'\n'
+        TEXT+=$(new_commits "${{ env.FE_REPOSITORY }}" "${{ needs.build.outputs.fe_previous_sha }}" "${{ needs.build.outputs.fe_sha }}")
+
+        jq -n --arg text "${TEXT}" '{text: $text}' \
+          | curl --silent --show-error --fail \
+              --header 'Content-Type: application/json' \
+              --data @- "${WEBHOOK}"
