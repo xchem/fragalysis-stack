@@ -57,5 +57,9 @@ Builds and deployments are driven entirely by GitHub Actions (`build-main.yaml`)
 then tag:
 
 1. Create matching releases in fragalysis-frontend and fragalysis-backend (tag format `YYYY.MM.#`).
-2. Edit `env.BE_IMAGE_TAG` / `env.FE_IMAGE_TAG` near the top of `.github/workflows/build-main.yaml`, and commit directly to `master`.
+2. Edit `env.BE_IMAGE_TAG` / `env.FE_IMAGE_TAG` near the top of `.github/workflows/build-main.yaml`.
+   `master` is branch-protected and refuses direct pushes: commit the change on a short-lived branch,
+   then merge it into `master` with a pull request. The push needs a token with the `workflow` scope.
 3. Create a new release/tag for this repo. Tags need **not** match across the three repos.
+
+The `release-the-stack` skill (plugin `fragalysis-skills`) does steps 2 and 3 from a Release ticket.
