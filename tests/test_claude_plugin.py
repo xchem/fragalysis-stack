@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MARKETPLACE = ROOT / ".claude-plugin" / "marketplace.json"
 PLUGIN_NAME = "fragalysis-skills"
 PLUGIN_DIR = ROOT / "plugins" / PLUGIN_NAME
+GUIDE = PLUGIN_DIR / "docs" / "release-skills-guide.md"
 
 EXPECTED_SKILLS = {
     "check-release-coverage",
@@ -30,6 +31,7 @@ EXPECTED_SKILLS = {
 PRIVATE_MARKERS = (
     "informaticsmatters.co.uk",
     "get-rancher-kubeconfigs",
+    "nw-xch-",
 )
 
 PLUGIN_ROOT_REF = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}/([\w./-]+)")
@@ -105,6 +107,26 @@ class PluginContentTest(unittest.TestCase):
             text = path.read_text(encoding="utf-8")
             for marker in PRIVATE_MARKERS:
                 self.assertNotIn(marker, text, f"{path}: {marker}")
+
+
+class ReleaseSkillsGuideTest(unittest.TestCase):
+
+    def test_guide_present(self):
+        self.assertTrue(GUIDE.is_file(), GUIDE)
+
+    def test_guide_describes_every_skill(self):
+        text = GUIDE.read_text(encoding="utf-8")
+        for name in EXPECTED_SKILLS:
+            self.assertIn(f"### `{name}`", text, name)
+
+    def test_guide_names_the_plugin_version(self):
+        plugin = _load_json(PLUGIN_DIR / ".claude-plugin" / "plugin.json")
+        text = GUIDE.read_text(encoding="utf-8")
+        self.assertIn(f"{PLUGIN_NAME} {plugin['version']}", text)
+
+    def test_plugin_readme_links_to_the_guide(self):
+        readme = (PLUGIN_DIR / "README.md").read_text(encoding="utf-8")
+        self.assertIn("(docs/release-skills-guide.md)", readme)
 
 
 if __name__ == "__main__":
