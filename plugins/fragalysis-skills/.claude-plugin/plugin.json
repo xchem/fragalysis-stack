@@ -1,0 +1,8 @@
+{
+  "name": "fragalysis-skills",
+  "description": "Skills for our work with Diamond Light Source and the Fragalysis (XChem) fragment-screening platform",
+  "version": "0.11.0",
+  "author": {
+    "name": "Informatics Matters Ltd."
+  }
+}

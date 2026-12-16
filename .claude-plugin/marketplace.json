@@ -1,0 +1,17 @@
+{
+  "name": "fragalysis",
+  "owner": {
+    "name": "Informatics Matters Ltd."
+  },
+  "metadata": {
+    "description": "Claude Code plugins for the Fragalysis (XChem) platform"
+  },
+  "plugins": [
+    {
+      "name": "fragalysis-skills",
+      "source": "./plugins/fragalysis-skills",
+      "description": "Skills for the release and project-board work of the Fragalysis (XChem) fragment-screening platform",
+      "version": "0.11.0"
+    }
+  ]
+}

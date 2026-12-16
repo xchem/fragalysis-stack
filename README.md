@@ -176,6 +176,19 @@ The `release-security` skill does these steps for a security release.
 
 ---
 
+## Claude Code skills
+
+This repository is also a [Claude Code] plugin marketplace.
+It holds the `fragalysis-skills` plugin, with skills for the release
+and project-board work (for example `release-the-stack` and `check-release-ticket`).
+To install it, run these commands in Claude Code:
+
+    /plugin marketplace add xchem/fragalysis-stack
+    /plugin install fragalysis-skills@fragalysis
+
+See [plugins/fragalysis-skills/README.md](plugins/fragalysis-skills/README.md) for the list of skills.
+
 [backend]: https://github.com/xchem/fragalysis-backend
+[claude code]: https://code.claude.com
 [frontend]: https://github.com/xchem/fragalysis-frontend
 [incoming webhook]: https://api.slack.com/messaging/webhooks
