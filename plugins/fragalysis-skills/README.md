@@ -17,6 +17,10 @@ To get a new version, run `/plugin marketplace update fragalysis`.
 
 ## Skills
 
+The [release skills guide](docs/release-skills-guide.md) shows how the
+skills work together to release the Fragalysis stack.
+
+
 | Skill                    | What it does                                                                                     |
 |--------------------------|--------------------------------------------------------------------------------------------------|
 | `check-release-coverage` | Find the approved board issues that are not a sub-issue of a Release ticket.                     |
