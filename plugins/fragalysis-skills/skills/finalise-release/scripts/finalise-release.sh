@@ -13,7 +13,10 @@
 #      is a GitHub sub-issue of the Release ticket,
 #   4. moves each of those issues to "In production (Done)",
 #   5. appends a bullet-list (issue IDs + titles, as links) of the moved
-#      issues to the Release ticket's description.
+#      issues to the Release ticket's description,
+#   6. moves the Release ticket below the last pending Release ticket (one with
+#      a '?' in its version, e.g. "Release 2026.??.?"), which puts it above the
+#      released tickets (e.g. "Release 2026.12.1").
 #
 # If there is nothing to move it says so loudly and changes nothing — that may
 # indicate a problem (e.g. the wrong Release ticket, or the issues were never
@@ -32,6 +35,9 @@ readonly ORG="m2ms"
 readonly PROJECT_NUMBER="2"
 readonly SOURCE_REPO="m2ms/fragalysis-frontend"
 readonly STATUS_FIELD_NAME="Status"
+
+# Finds where the Release ticket goes in the Releases swimlane (step 6).
+readonly POSITION_SCRIPT="$(cd "$(dirname "$0")" && pwd)/release_position.py"
 
 # The swimlanes this skill depends on. They are resolved by NAME at runtime so
 # the script keeps working if the board's option IDs ever change.
@@ -52,7 +58,7 @@ if ! [[ "${release_number}" =~ ^[0-9]+$ ]]; then
 fi
 
 # --- Dependencies -----------------------------------------------------------
-for cmd in gh jq; do
+for cmd in gh jq python3; do
   if ! command -v "${cmd}" >/dev/null 2>&1; then
     echo "Error: required command '${cmd}' is not installed." >&2
     exit 3
@@ -115,13 +121,14 @@ echo "All three required swimlanes exist." >&2
 # --- Fetch every board item (paginated) -------------------------------------
 # We need, for each item: its node id, its current Status, and its underlying
 # issue's number/title/url/repo/sub-issue parent. --paginate walks every page;
-# jq -s slurps the per-page objects into one array we can query.
+# jq -s slurps the per-page objects into one array we can query. The items are
+# in board order (POSITION), which step 6 needs.
 echo "Reading board items ..." >&2
 items_json="$(gh api graphql --paginate -f query='
   query($org: String!, $number: Int!, $endCursor: String) {
     organization(login: $org) {
       projectV2(number: $number) {
-        items(first: 100, after: $endCursor) {
+        items(first: 100, after: $endCursor, orderBy: {field: POSITION, direction: ASC}) {
           pageInfo { hasNextPage endCursor }
           nodes {
             id
@@ -161,6 +168,7 @@ if [ -z "${release_item}" ]; then
   exit 1
 fi
 
+release_item_id="$(jq -r '.id'                         <<<"${release_item}")"
 release_status="$(jq -r '.fieldValueByName.name // ""' <<<"${release_item}")"
 release_title="$(jq -r '.content.title // ""'        <<<"${release_item}")"
 release_url="$(jq -r '.content.url // ""'            <<<"${release_item}")"
@@ -267,9 +275,38 @@ trap 'rm -f "${body_file}"' EXIT
 
 gh issue edit "${release_number}" --repo "${SOURCE_REPO}" --body-file "${body_file}" >/dev/null
 
+# --- Move the Release ticket to the top of the released tickets -------------
+# Put the ticket immediately after the last pending Release ticket in the
+# Releases swimlane. With no pending ticket, the ticket goes to the top.
+# The board order is global, so "after" also gives the order in the swimlane.
+# The afterId argument is only given when there is a pending ticket. Item IDs
+# contain no spaces, so the unquoted ${after_id:+...} expansion is safe.
+echo "Moving the Release ticket below the pending Release tickets ..." >&2
+after_id="$(python3 "${POSITION_SCRIPT}" "${release_item_id}" "${RELEASES_SWIMLANE}" <<<"${items_json}")"
+if ! position_out="$(gh api graphql -f query='
+    mutation($project: ID!, $item: ID!, $after: ID) {
+      updateProjectV2ItemPosition(input: {
+        projectId: $project
+        itemId: $item
+        afterId: $after
+      }) { clientMutationId }
+    }' \
+    -f project="${project_id}" \
+    -f item="${release_item_id}" \
+    ${after_id:+-f after="${after_id}"} 2>&1)"; then
+  echo "Warning: the issues were moved and the ticket was updated, but the" \
+       "Release ticket was not moved in the '${RELEASES_SWIMLANE}' swimlane." >&2
+  echo "${position_out}" >&2
+  echo "Move the ticket on the board below the last pending Release ticket." >&2
+  position_note="NOT moved in the swimlane (see the warning above)."
+else
+  position_note="moved below the pending Release tickets."
+fi
+
 # --- Report -----------------------------------------------------------------
 echo
 echo "Done. Moved ${num_candidates} issue(s) from '${FROM_SWIMLANE}' to" \
      "'${TO_SWIMLANE}' and listed them on the Release ticket:"
 echo "  Release ticket: ${release_url}"
+echo "  Release ticket position: ${position_note}"
 printf '%s' "${moved_bullets}" | sed 's/^- /    - /'
