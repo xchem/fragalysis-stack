@@ -14,8 +14,9 @@ belong to the **backend** image, not this repo.
 
 Because there is no application source here, day-to-day work is: changing image tags,
 adjusting Docker/compose configuration, and editing the GitHub Actions workflows.
-`tests/` holds structural tests for the workflow files (`python3 -m unittest discover -s tests`,
-needs PyYAML); the `test` workflow runs them on every pull request.
+`tests/` holds structural tests for the workflow files and the Claude Code plugin marketplace
+(`python3 -m unittest discover -s tests`, needs PyYAML); the `test` workflow runs them on every
+pull request, together with the plugin's skill tests (`pytest plugins/fragalysis-skills`).
 
 `build-security.yaml` is a separate daily build of the backend/frontend `:security` images,
 deployed only to the developer cluster (see "Security builds" in `README.md`). Do not merge it
@@ -63,3 +64,15 @@ then tag:
 3. Create a new release/tag for this repo. Tags need **not** match across the three repos.
 
 The `release-the-stack` skill (plugin `fragalysis-skills`) does steps 2 and 3 from a Release ticket.
+
+## Claude Code plugin
+
+This repository is also a Claude Code plugin marketplace (`.claude-plugin/marketplace.json`,
+marketplace name `fragalysis`). It holds the `fragalysis-skills` plugin in
+`plugins/fragalysis-skills`: the release and project-board skills and the `release-checker` agent.
+
+- Only manifests live in `.claude-plugin/` directories; skills, agents and scripts live beside them.
+- When the plugin changes, increase `version` in **both** `plugins/fragalysis-skills/.claude-plugin/plugin.json`
+  and the plugin entry in `.claude-plugin/marketplace.json`. The tests check that they are the same.
+- This repository is **public**. Do not add internal infrastructure details (host names, cluster
+  access, credentials). Those skills stay in the private `InformaticsMatters/claude-skills` repository.

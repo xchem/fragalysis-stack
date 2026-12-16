@@ -1,0 +1,14 @@
+---
+name: build main
+
+# BE_IMAGE_TAG            optional - default is a valid version
+# FE_IMAGE_TAG            optional - default is a valid version
+
+env:
+  # Change one or both of: -
+  #
+  # - BE_IMAGE_TAG
+  # - FE_IMAGE_TAG
+  BE_IMAGE_TAG: 2026.11.1
+  FE_IMAGE_TAG: 2026.10.2
+  BE_NAMESPACE: xchem
