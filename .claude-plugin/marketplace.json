@@ -11,7 +11,7 @@
       "name": "fragalysis-skills",
       "source": "./plugins/fragalysis-skills",
       "description": "Skills for the release and project-board work of the Fragalysis (XChem) fragment-screening platform",
-      "version": "0.11.1"
+      "version": "0.12.0"
     }
   ]
 }

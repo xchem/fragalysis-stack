@@ -1,7 +1,7 @@
 # Fragalysis release skills
 
 A guide to the Claude Code skills that release the Fragalysis stack.
-Plugin: fragalysis-skills 0.11.1.
+Plugin: fragalysis-skills 0.12.0.
 
 ## 1. Overview
 
@@ -15,7 +15,7 @@ The issues in the release are the GitHub **sub-issues** of the ticket.
 | 1. Prepare              | `check-release-coverage`, `check-release-ticket`   | All approved issues are in a Release ticket. The ticket is ready.                     |
 | 2. Release b/e and f/e  | `release-staging` (run two times)                  | A `YYYY.MM.N` release and a production image for the backend and the frontend.        |
 | 3. Build the stack      | `release-the-stack`                                | A stack release tag. CI builds the stack and deploys it to staging and production.    |
-| 4. Clean up             | `finalise-release`                                 | The released issues move to **In production (Done)**. The ticket lists them.          |
+| 4. Clean up             | `finalise-release`                                 | The released issues move to **In production (Done)**. The ticket lists them and moves below the pending Release tickets. |
 | Alternative             | `release-security`                                 | A backend security patch release and a stack release. No Release ticket is necessary. |
 
 ### Typical sequence
@@ -47,7 +47,7 @@ All the skills use the GitHub CLI. Set up these items before you start a release
 | `check-release-ticket`   | `repo`, `read:project`          | Read only.                                                                                           |
 | `release-staging`        | `repo`                          | Merge into `production` with `--admin`. Publish releases.                                            |
 | `release-the-stack`      | `repo`, `workflow`              | A clean clone of `xchem/fragalysis-stack`. Merge into `master`. Edit issues in `m2ms/fragalysis-frontend`. |
-| `finalise-release`       | `project` (write), `public_repo` | `jq`. Edit issues in `m2ms/fragalysis-frontend`.                                                     |
+| `finalise-release`       | `project` (write), `public_repo` | `jq`, `python3`. Edit issues in `m2ms/fragalysis-frontend`.                                          |
 | `release-security`       | `repo`, `workflow`              | Merge into backend `production` and stack `master`. `git`, `python3`.                                |
 
 ## 3. Stage 1: prepare the release
@@ -162,7 +162,7 @@ All the skills use the GitHub CLI. Set up these items before you start a release
 
 | Item                | Detail                                                                                       |
 |---------------------|----------------------------------------------------------------------------------------------|
-| Purpose             | Move the released issues to **In production (Done)** and record them on the Release ticket. |
+| Purpose             | Move the released issues to **In production (Done)**, record them on the Release ticket, and put the ticket in order in the **Releases** swimlane. |
 | Command             | `/finalise-release <ticket-number>`                                                          |
 | Input               | The Release ticket number.                                                                   |
 | Confirmation points | None.                                                                                        |
@@ -173,13 +173,16 @@ All the skills use the GitHub CLI. Set up these items before you start a release
 - Finds the sub-issues of the ticket in **Approved in staging - push to production**.
 - Moves each of these issues to **In production (Done)**.
 - Adds a list of the moved issues to the ticket description.
+- Moves the ticket below the last pending Release ticket (for example, `Release 2026.??.?`).
+  The ticket is then above the released Release tickets (for example, `Release 2026.12.1`).
+  If no ticket is pending, the ticket goes to the top of the swimlane.
 - If there is nothing to move, makes no change. This often shows an error,
   for example the wrong ticket.
 - You can run the skill again safely. It skips the issues that it moved before.
 
 **Requirements**
 
-- `gh` and `jq`.
+- `gh`, `jq` and `python3` (standard library only).
 - The `project` scope (write). The `read:project` scope is not sufficient.
 - Permission to edit issues in `m2ms/fragalysis-frontend` (`public_repo`).
 - Run the skill after the stack deployment to production.

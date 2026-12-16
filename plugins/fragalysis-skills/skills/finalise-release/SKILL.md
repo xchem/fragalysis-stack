@@ -1,6 +1,6 @@
 ---
 name: finalise-release
-description: Finalise a Release ticket on the m2ms Fragalysis project board — move every approved sub-issue of the ticket from the "Approved in staging - push to production" swimlane into "In production (Done)" and list them on the Release ticket. Use after a staging→production release, when the user says e.g. "finalise release 2246", "mark release 2246 done", "move the approved issues to production for release 2246".
+description: Finalise a Release ticket on the m2ms Fragalysis project board — move every approved sub-issue of the ticket from the "Approved in staging - push to production" swimlane into "In production (Done)", list them on the Release ticket, and move the ticket below the pending Release tickets. Use after a staging→production release, when the user says e.g. "finalise release 2246", "mark release 2246 done", "move the approved issues to production for release 2246".
 ---
 
 Finalise a **Release** ticket on the org-level Fragalysis project board
@@ -44,6 +44,16 @@ Given the Release ticket's issue number, the skill:
 5. **Appends** a bullet list of the moved issues (issue IDs + titles, as links)
    to the Release ticket's description, under an
    "Issues released to production" heading.
+6. **Moves the Release ticket** in the `Releases` swimlane. The ticket goes
+   immediately below the last **pending** Release ticket, so it is above all the
+   **released** Release tickets:
+   - A pending ticket has a `?` in its version, for example `Release 2026.??.? (title)`.
+   - A released ticket has a complete version, for example `Release 2026.12.1 (title)`.
+
+   If no ticket is pending, the ticket goes to the top of the swimlane.
+   `scripts/release_position.py` finds the position. If this move fails, the
+   script gives a warning and tells you to move the ticket on the board.
+   Relay that warning to the user.
 
 If there is **nothing to move** it changes nothing and says so prominently —
 relay that to the user, because it often means a mistake (wrong Release ticket,
@@ -76,14 +86,18 @@ blindly.
   touching the ticket, leaving the board and the ticket consistent. Re-running
   after fixing the problem is safe: already-moved issues have left the
   `Approved...` swimlane and are simply skipped.
-- The script never deletes anything and never touches issues outside the two
-  swimlanes involved.
+- The Release ticket is moved in the `Releases` swimlane **last**, after the
+  ticket's description is edited. A re-run finds nothing to move and stops
+  before this step, so if the move fails, move the ticket on the board.
+- The script never deletes anything. It changes only the issues in the two
+  swimlanes involved and the position of the Release ticket.
 
 ## Requirements
 
-- `gh` CLI and `jq`.
+- `gh` CLI, `jq` and `python3` (standard library only).
 - The active `gh` token needs:
-  - **`project`** scope (write) to move items between swimlanes —
+  - **`project`** scope (write) to move items between swimlanes and to move
+    the Release ticket —
     `read:project` alone is **not** enough. If a move fails on permissions, refresh
     with `gh auth refresh -s project`.
   - rights to edit issues in `m2ms/fragalysis-frontend` (the repo is public, so
@@ -95,6 +109,11 @@ blindly.
   resolved by **name** at runtime, so changing their option IDs on the board does
   not break the skill (renaming them would — update the `*_SWIMLANE` constants in
   `finalise-release.sh` if they are ever renamed).
+- The version of a Release ticket is the first word after `Release` in its
+  title. Items in other swimlanes, and the Release ticket itself, have no
+  effect on its position.
+- Run the tests of `release_position.py` with
+  `pytest "${CLAUDE_PLUGIN_ROOT}/skills/finalise-release/tests"`.
 - "Sub-issue" means GitHub's native sub-issue relationship (an issue's `parent`),
   matched on **owner, repo, and number** together — a sub-issue does not have to
   live in `m2ms/fragalysis-frontend`. An issue only *mentioned* in the Release
