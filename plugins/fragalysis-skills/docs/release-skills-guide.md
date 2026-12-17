@@ -1,7 +1,7 @@
 # Fragalysis release skills
 
 A guide to the Claude Code skills that release the Fragalysis stack.
-Plugin: fragalysis-skills 0.12.0.
+Plugin: fragalysis-skills 0.13.0.
 
 ## 1. Overview
 
@@ -13,7 +13,7 @@ The issues in the release are the GitHub **sub-issues** of the ticket.
 | Stage                   | Skill                                              | Result                                                                                |
 |-------------------------|----------------------------------------------------|---------------------------------------------------------------------------------------|
 | 1. Prepare              | `check-release-coverage`, `check-release-ticket`   | All approved issues are in a Release ticket. The ticket is ready.                     |
-| 2. Release b/e and f/e  | `release-staging` (run two times)                  | A `YYYY.MM.N` release and a production image for the backend and the frontend.        |
+| 2. Release b/e and f/e  | `release-staging` (run two times)                  | A `YYYY.MM.N` release and a production image for the backend and the frontend. The ticket contains the two versions. |
 | 3. Build the stack      | `release-the-stack`                                | A stack release tag. CI builds the stack and deploys it to staging and production.    |
 | 4. Clean up             | `finalise-release`                                 | The released issues move to **In production (Done)**. The ticket lists them and moves below the pending Release tickets. |
 | Alternative             | `release-security`                                 | A backend security patch release and a stack release. No Release ticket is necessary. |
@@ -22,10 +22,11 @@ The issues in the release are the GitHub **sub-issues** of the ticket.
 
 1. Run `/check-release-coverage`. Add each orphan issue to a Release ticket as a sub-issue.
 2. Run `/check-release-ticket N`. Continue only when the verdict is READY.
-3. Run `/release-staging` and select **Backend**. Record the backend tag.
-4. Run `/release-staging` and select **Frontend**. Record the frontend tag.
-5. Write the two tags in the body of the Release ticket
+3. Run `/release-staging` and select **Backend**.
+4. Run `/release-staging` and select **Frontend**.
+5. Make sure that the body of the Release ticket contains the two versions
    (for example, `## Backend 2026.12.1` and `## Frontend 2026.12.1`).
+   `release-staging` writes them.
 6. Run `/release-the-stack` from a clone of `xchem/fragalysis-stack`.
 7. Monitor the stack build. Then run `/finalise-release N`.
 
@@ -45,7 +46,7 @@ All the skills use the GitHub CLI. Set up these items before you start a release
 |--------------------------|---------------------------------|------------------------------------------------------------------------------------------------------|
 | `check-release-coverage` | `repo`, `read:project`          | `python3`                                                                                            |
 | `check-release-ticket`   | `repo`, `read:project`          | Read only.                                                                                           |
-| `release-staging`        | `repo`                          | Merge into `production` with `--admin`. Publish releases.                                            |
+| `release-staging`        | `repo`                          | `python3`. Merge into `production` with `--admin`. Publish releases. Edit issues in `m2ms/fragalysis-frontend`. |
 | `release-the-stack`      | `repo`, `workflow`              | A clean clone of `xchem/fragalysis-stack`. Merge into `master`. Edit issues in `m2ms/fragalysis-frontend`. |
 | `finalise-release`       | `project` (write), `public_repo` | `jq`, `python3`. Edit issues in `m2ms/fragalysis-frontend`.                                          |
 | `release-security`       | `repo`, `workflow`              | Merge into backend `production` and stack `master`. `git`, `python3`.                                |
@@ -119,11 +120,15 @@ All the skills use the GitHub CLI. Set up these items before you start a release
 - Calculates the next tag with `scripts/next-release-tag.sh`.
 - Publishes the release with notes from the prior release. The tag starts **build production**.
 - Waits for the production build and gives its result.
+- If the build passed, records the version in the body of the Release ticket
+  (for example, `## Backend 2026.12.1`). It keeps all the other text.
 
 **Requirements**
 
 - `gh` with the `repo` scope.
 - Permission to merge into `production` (bypass list) and publish releases.
+- Permission to edit issues in `m2ms/fragalysis-frontend`.
+- `python3` (runs `skills/release-staging/scripts/record_release_version.py`).
 - The ticket must be in the **Releases** swimlane and have a title in parentheses.
 - No local clone is necessary.
 
