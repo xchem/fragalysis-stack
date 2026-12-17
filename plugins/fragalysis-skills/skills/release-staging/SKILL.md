@@ -6,8 +6,10 @@ description: >-
   off a Release ticket in the Releases swimlane of the m2ms Fragalysis project
   board. Opens a staging→production PR, waits for CI, merges it (keeping
   staging), then publishes a YYYY.MM.ITERATION GitHub release of production.
-  Use when the user asks to "release staging", "do a release", "release the
-  backend", "release the frontend", or "release the staging branch".
+  Records the new version in the body of the Release ticket after the
+  production build passes. Use when the user asks to "release staging", "do a
+  release", "release the backend", "release the frontend", or "release the
+  staging branch".
 ---
 
 # Release the Fragalysis staging branch
@@ -249,7 +251,9 @@ notes). It ignores pre-release (`-rc.N`) tags.
 ### 9. Checkpoint, then publish the release
 
 Show the user the computed `NEXT_TAG`, the title, and `PRIOR_TAG`, and **confirm
-before publishing** (this is public and triggers the production build). Then:
+before publishing** (this is public and triggers the production build). Say also
+that step 11 records `NEXT_TAG` in the body of the Release ticket, so that this
+one confirmation covers both actions. Then:
 
 ```bash
 gh release create <NEXT_TAG> --repo <repo> \
@@ -288,7 +292,35 @@ until it finishes and exits non-zero on failure):
 gh run watch <databaseId> --repo <repo> --exit-status
 ```
 
-### 11. Report
+### 11. Record the version on the Release ticket
+
+`release-the-stack` reads the backend and frontend versions from the body of the
+Release ticket. Do this step **only if the production build passed** in step 10:
+a version on the ticket tells the stack release that the image exists.
+
+Set `<name>` to `backend` or `frontend`, to match `<repo>`. The script changes
+only the version line of that repository (for example, `## Backend 2026.12.2`)
+and keeps all the other text:
+
+```bash
+set -euo pipefail
+work="$(mktemp -d)"
+gh issue view <TICKET_NUMBER> --repo m2ms/fragalysis-frontend \
+  --json body --jq '.body' > "${work}/body.md"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/release-staging/scripts/record_release_version.py" \
+  <name> <NEXT_TAG> < "${work}/body.md" > "${work}/new-body.md"
+diff "${work}/body.md" "${work}/new-body.md" || true
+gh issue edit <TICKET_NUMBER> --repo m2ms/fragalysis-frontend \
+  --body-file "${work}/new-body.md"
+```
+
+- If the script fails, it prints the reason and the ticket does not change.
+  Report the reason. The release itself is still good, so do not undo it: ask the
+  user to correct the ticket body, then do this step again.
+- If the diff replaces a **different** version, tell the user the old and the new
+  version in the report.
+
+### 12. Report
 
 Tell the user, with links:
 
@@ -299,11 +331,15 @@ Tell the user, with links:
 - **the outcome of the production build** — clearly state whether
   `build production` **succeeded or failed**, with a link to the run
   (`url` from step 10). If it failed (or was cancelled), say so plainly and point
-  at the failing run; do not present the release as fully done.
+  at the failing run; do not present the release as fully done,
+- the version line recorded on the Release ticket, or the reason that it was not
+  recorded.
 
 ## Requirements
 
 - `gh` CLI, authenticated with `repo` scope (and permission to merge to
-  `production` / publish releases on the chosen repo).
-- `bash` and the `gh`-bundled `jq` query engine (`--jq`). No local clone of the
-  target repository is required — everything runs through the `gh` API.
+  `production` / publish releases on the chosen repo, and to edit issues in
+  `m2ms/fragalysis-frontend`).
+- `bash`, `python3` (standard library only) and the `gh`-bundled `jq` query
+  engine (`--jq`). No local clone of the target repository is required —
+  everything runs through the `gh` API.

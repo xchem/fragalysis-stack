@@ -14,7 +14,8 @@ A release ticket drives the process. The ticket is a GitHub issue in **`m2ms/fra
 tracked on the m2ms project board <https://github.com/orgs/m2ms/projects/2>. The number the user gives
 is that issue's number in `m2ms/fragalysis-frontend` (it is **not** an `xchem/fragalysis-stack` issue).
 The ticket body names the backend and frontend versions to use, each on its own line in a flexible
-format, e.g. `## Backend 2026.06.1` and `## Frontend 2026.06.2`.
+format, e.g. `## Backend 2026.06.1` and `## Frontend 2026.06.2`. The `release-staging` skill writes these
+lines after each production build passes.
 
 This process tags and (via CI/AWX) deploys to **staging** and, for `N.N.N` tags, **production**. It is
 outward-facing and hard to reverse, so **confirm with the user before pushing, merging, or tagging.**

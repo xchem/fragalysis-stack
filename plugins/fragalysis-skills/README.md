@@ -27,7 +27,7 @@ skills work together to release the Fragalysis stack.
 | `check-release-ticket`   | Check that all the sub-issues of a Release ticket are in a releasable swimlane.                  |
 | `finalise-release`       | Move the approved sub-issues of a Release ticket to "In production (Done)".                      |
 | `release-security`       | Release the backend `security` branch to production, then the stack with the new backend image. |
-| `release-staging`        | Release the `staging` branch of the backend or the frontend to production.                       |
+| `release-staging`        | Release the `staging` branch of the backend or the frontend, and record the version on the Release ticket. |
 | `release-the-stack`      | Release `fragalysis-stack` with the backend and frontend tags from a Release ticket.             |
 
 ## Agents
