@@ -4,7 +4,8 @@ description: >-
   Release the staging branch to production for a Fragalysis repository
   (fragalysis-backend or fragalysis-frontend), reading the PR/release title
   off a Release ticket in the Releases swimlane of the m2ms Fragalysis project
-  board. Opens a staging→production PR, waits for CI, merges it (keeping
+  board. Back-merges production into staging if necessary. Opens a
+  staging→production PR, waits for CI, merges it (keeping
   staging), then publishes a YYYY.MM.ITERATION GitHub release of production.
   Records the new version in the body of the Release ticket after the
   production build passes. Use when the user asks to "release staging", "do a
@@ -38,9 +39,13 @@ local checkout of that repository (you can run this from anywhere).
 ## Key facts (true for both repos)
 
 - Release direction: PR with **`--base production --head staging`**.
-- `production` is only ever updated *from* `staging`, so the PR normally has no
-  conflicts. Conflicts only appear if someone committed directly to `production`
-  (e.g. a hotfix). Handle them, don't assume they won't happen.
+- `production` is normally only updated *from* `staging`, so the PR normally has
+  no conflicts. Conflicts only appear if someone committed directly to
+  `production` (e.g. a hotfix or a security patch). Handle them, don't assume
+  they won't happen.
+- Each release adds a merge commit to `production` that is not in `staging`. The
+  **`check back-merge`** check fails the next release PR until `production` is
+  merged back into `staging`. Step 3 does this **back-merge**.
 - **`staging` is a protected branch and must never be deleted.** Never pass
   `--delete-branch` to `gh pr merge`; never delete `staging`.
 - CI workflows (both repos name them the same):
@@ -53,7 +58,7 @@ local checkout of that repository (you can run this from anywhere).
       `production` does not build.
     - On `fragalysis-frontend` `build production` *also* triggers on the push to
       the `production` branch (the merge), so you may see a second, separate run.
-      Either way, wait on the run whose `headBranch` is the **new tag** (step 10).
+      Either way, wait on the run whose `headBranch` is the **new tag** (step 11).
 - Tag scheme (shared): `YYYY.MM.ITERATION`, ITERATION restarting at 1 each
   calendar month (latest example: `2026.06.1`). Use the helper script to compute
   it — don't do the arithmetic by hand.
@@ -121,10 +126,12 @@ Confirm there is actually something to release:
 
 ```bash
 gh api repos/<repo>/compare/production...staging \
-  --jq '{ahead: .ahead_by, behind: .behind_by, commits: [.commits[].commit.message]}'
+  --jq '{ahead: .ahead_by, behind: .behind_by, files: (.files | length), commits: [.commits[].commit.message]}'
 ```
 
-If `ahead` is 0, there is nothing to release — stop and tell the user.
+If `ahead` or `files` is 0, there is nothing to release — stop and tell the user.
+(`files` is 0 when `staging` is ahead only by a back-merge commit.) Step 3 uses
+`behind`.
 
 Record the current tip of `staging` (used to sanity-check the CI run below):
 
@@ -147,7 +154,53 @@ no run at all — **stop and report it; do not proceed**. (Also sanity-check tha
 `headSha` matches the `staging` tip you recorded above; if a newer commit has no
 run yet, wait for it or stop.)
 
-### 3. Create (or reuse) the PR
+### 3. Back-merge production into staging (only if necessary)
+
+If `behind` was 0 in step 2, `staging` has every `production` commit: go to
+step 4. If not, see what the back-merge would bring into `staging`:
+
+```bash
+gh api repos/<repo>/compare/staging...production \
+  --jq '{sha: .commits[-1].sha, files: [.files[].filename], commits: [.commits[] | (.sha[0:7] + " " + (.commit.message | split("\n")[0]))]}'
+```
+
+- **`files` is empty** (the usual case): the commits are only merge commits from
+  earlier releases. Tell the user, and continue without a confirmation. The
+  request to release `staging` covers this back-merge.
+- **`files` is not empty**: `production` has a change that `staging` does not have
+  (e.g. a hotfix or a security patch). Show the commits and the files, and
+  **confirm before you merge**.
+
+Reuse an open `production`→`staging` PR if there is one. If not, create it:
+
+```bash
+gh pr create --repo <repo> \
+  --base staging --head production \
+  --title "Back-merge production into staging" \
+  --body "Back-merge of production into staging. The check back-merge check of the next release PR needs it."
+```
+
+If the PR is `CONFLICTING`, **stop and ask the user how they want the conflicts
+resolved**. Wait for the checks, and stop if one fails. Then merge, where `<sha>`
+is the `production` commit from the comparison above:
+
+```bash
+gh pr checks <back-merge-num> --repo <repo> --watch --fail-fast
+gh pr merge <back-merge-num> --repo <repo> --merge --admin --match-head-commit <sha>
+```
+
+- Use `--merge` only. A squash or a rebase does not put the `production` commits
+  in `staging`, so the check would fail again.
+- **Never** add `--delete-branch`: the head branch is `production`.
+- If GitHub refuses the merge ("At least 1 approving review is required"), the
+  account is not in the bypass list of `staging`. **Stop** and ask the user to
+  merge the PR with **Create a merge commit**. Do not use a different account.
+
+Make sure that `behind` is now 0 (run the first command of step 2 again). The
+merge starts a new `build staging` run. Create the release PR (step 4) while it
+runs: step 7 waits for it, because it is a check on the PR's head commit.
+
+### 4. Create (or reuse) the PR
 
 If an open `staging`→`production` PR already exists, reuse it; otherwise create
 one with the title from step 1:
@@ -162,7 +215,7 @@ gh pr create --repo <repo> \
 Capture the PR number for the remaining steps. (To find an existing one:
 `gh pr list --repo <repo> --base production --head staging --state open`.)
 
-### 4. Resolve conflicts (only if any)
+### 5. Resolve conflicts (only if any)
 
 Check mergeability:
 
@@ -170,17 +223,16 @@ Check mergeability:
 gh pr view <num> --repo <repo> --json mergeable,mergeStateStatus
 ```
 
-If `mergeable` is `CONFLICTING`, resolve by bringing `production` into `staging`
-(staging is the source of truth) — note `staging` is protected, so you may not be
-able to push to it directly; if the push is rejected, **stop and ask the user how
-they want conflicts resolved** rather than forcing anything. Re-check
-mergeability before continuing.
+Step 3 brought `production` into `staging`, so a conflict here is unusual: it
+means that `production` changed after step 3. If `mergeable` is `CONFLICTING`,
+**stop and ask the user how they want conflicts resolved** rather than forcing
+anything. Re-check mergeability before continuing.
 
-### 5. Approval — not needed; the bypass merge in step 7 handles it
+### 6. Approval — not needed; the bypass merge in step 8 handles it
 
 `production` is protected and requires **1 approving review**. The `claude-im`
 bot account is in the branch's *bypass pull request* allowlist. **That bypass is
-only honoured by `gh pr merge --admin` (step 7)** — a plain `gh pr merge --merge`
+only honoured by `gh pr merge --admin` (step 8)** — a plain `gh pr merge --merge`
 is refused with *"the base branch policy prohibits the merge"* even for a
 bypass-allowlisted account. Because of this, the PR will normally show:
 
@@ -206,9 +258,11 @@ gh pr view <num> --repo <repo> \
   --json reviewDecision,mergeable,mergeStateStatus
 ```
 
-### 6. Wait for a successful CI build
+### 7. Wait for a successful CI build
 
-Watch the checks on the PR head and block until they finish:
+Watch the checks on the PR head and block until they finish. After a back-merge,
+make sure that the `build` check is in the list: its run can take some seconds to
+appear.
 
 ```bash
 gh pr checks <num> --repo <repo> --watch --fail-fast
@@ -216,7 +270,7 @@ gh pr checks <num> --repo <repo> --watch --fail-fast
 
 If any check fails, **stop** and report which one — do not merge a red build.
 
-### 7. Checkpoint, then merge (keep staging)
+### 8. Checkpoint, then merge (keep staging)
 
 Once CI is green, summarise for the user (PR number/URL, that checks passed) and
 **confirm before merging**. Then merge using the branch-protection **bypass**:
@@ -228,7 +282,7 @@ gh pr merge <num> --repo <repo> --merge --admin
 `--admin` is **required**: it invokes the bypass-allowlist entry so the merge
 proceeds without a review. A plain `--merge` (no `--admin`) is refused with *"the
 base branch policy prohibits the merge"* even for the bypass-allowlisted
-`claude-im` account, so the `BLOCKED` / `REVIEW_REQUIRED` state seen in step 5 is
+`claude-im` account, so the `BLOCKED` / `REVIEW_REQUIRED` state seen in step 6 is
 expected and `--admin` is what clears it.
 
 Use `--merge` (a real merge commit). **Never** add `--delete-branch` — `staging`
@@ -238,7 +292,7 @@ is protected and must survive. Afterwards verify it still exists:
 gh api repos/<repo>/git/refs/heads/staging --jq '.ref'
 ```
 
-### 8. Compute the release tag
+### 9. Compute the release tag
 
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/scripts/next-release-tag.sh" <repo>
@@ -248,11 +302,11 @@ Pass `<repo>` as the argument. It prints `NEXT_TAG=YYYY.MM.N` (the tag to create
 and `PRIOR_TAG=...` (the previous full release, used as the start point for the
 notes). It ignores pre-release (`-rc.N`) tags.
 
-### 9. Checkpoint, then publish the release
+### 10. Checkpoint, then publish the release
 
 Show the user the computed `NEXT_TAG`, the title, and `PRIOR_TAG`, and **confirm
 before publishing** (this is public and triggers the production build). Say also
-that step 11 records `NEXT_TAG` in the body of the Release ticket, so that this
+that step 12 records `NEXT_TAG` in the body of the Release ticket, so that this
 one confirmation covers both actions. Then:
 
 ```bash
@@ -264,13 +318,13 @@ gh release create <NEXT_TAG> --repo <repo> \
 ```
 
 - `--target production` tags the current tip of `production` (the merge from
-  step 7).
+  step 8).
 - `--generate-notes` with `--notes-start-tag <PRIOR_TAG>` makes the release notes
   contain **all changes since the prior release** (the merged PRs / commits
   between `PRIOR_TAG` and this tag) — exactly what's wanted. If `PRIOR_TAG` is
   empty (no previous release), omit `--notes-start-tag`.
 
-### 10. Wait for the production build
+### 11. Wait for the production build
 
 Publishing the release pushed the `YYYY.MM.N` tag, which triggers
 `build production`. Wait for that build to finish before ending the skill.
@@ -292,10 +346,10 @@ until it finishes and exits non-zero on failure):
 gh run watch <databaseId> --repo <repo> --exit-status
 ```
 
-### 11. Record the version on the Release ticket
+### 12. Record the version on the Release ticket
 
 `release-the-stack` reads the backend and frontend versions from the body of the
-Release ticket. Do this step **only if the production build passed** in step 10:
+Release ticket. Do this step **only if the production build passed** in step 11:
 a version on the ticket tells the stack release that the image exists.
 
 Set `<name>` to `backend` or `frontend`, to match `<repo>`. The script changes
@@ -320,17 +374,18 @@ gh issue edit <TICKET_NUMBER> --repo m2ms/fragalysis-frontend \
 - If the diff replaces a **different** version, tell the user the old and the new
   version in the report.
 
-### 12. Report
+### 13. Report
 
 Tell the user, with links:
 
 - which repo was released, and the Release ticket (number and title) the
   PR/release title came from,
+- the back-merge PR, if step 3 made one,
 - the PR (and that it was merged, `staging` preserved),
 - the new release URL and its tag,
 - **the outcome of the production build** — clearly state whether
   `build production` **succeeded or failed**, with a link to the run
-  (`url` from step 10). If it failed (or was cancelled), say so plainly and point
+  (`url` from step 11). If it failed (or was cancelled), say so plainly and point
   at the failing run; do not present the release as fully done,
 - the version line recorded on the Release ticket, or the reason that it was not
   recorded.
@@ -338,7 +393,7 @@ Tell the user, with links:
 ## Requirements
 
 - `gh` CLI, authenticated with `repo` scope (and permission to merge to
-  `production` / publish releases on the chosen repo, and to edit issues in
+  `production` and `staging` / publish releases on the chosen repo, and to edit issues in
   `m2ms/fragalysis-frontend`).
 - `bash`, `python3` (standard library only) and the `gh`-bundled `jq` query
   engine (`--jq`). No local clone of the target repository is required —

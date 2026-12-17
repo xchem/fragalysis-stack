@@ -1,7 +1,7 @@
 # Fragalysis release skills
 
 A guide to the Claude Code skills that release the Fragalysis stack.
-Plugin: fragalysis-skills 0.13.0.
+Plugin: fragalysis-skills 0.14.0.
 
 ## 1. Overview
 
@@ -40,7 +40,7 @@ All the skills use the GitHub CLI. Set up these items before you start a release
   Add the scope to the PAT on GitHub. If you see *Bad credentials*, unset `GITHUB_TOKEN`.
 - `bash`, `git`, `jq` and `python3` (standard library only).
 - Permission to merge into the protected branches. The `claude-im` account is in the
-  bypass list of the backend and frontend `production` branches.
+  bypass list of the backend and frontend `production` and `staging` branches.
 
 | Skill                    | Token scopes                    | Other permissions and tools                                                                          |
 |--------------------------|---------------------------------|------------------------------------------------------------------------------------------------------|
@@ -107,7 +107,7 @@ All the skills use the GitHub CLI. Set up these items before you start a release
 | Purpose             | Merge `staging` into `production` and publish a `YYYY.MM.N` release. Run the skill one time for each repository. |
 | Command             | `/release-staging`                                                                                             |
 | Input               | The repository (**Backend** or **Frontend**) and the Release ticket number.                                    |
-| Confirmation points | Before the merge, and before the release is published.                                                         |
+| Confirmation points | Before the merge, and before the release is published. Also before a back-merge that changes files.             |
 
 **What the skill does**
 
@@ -115,6 +115,8 @@ All the skills use the GitHub CLI. Set up these items before you start a release
   `Release <version> (<title>)`.
 - Makes sure that `staging` is ahead of `production` and that the latest
   **build staging** run passed.
+- If `production` has commits that are not in `staging`, merges `production` back into
+  `staging` through a pull request. This is usual after each release.
 - Opens a `staging` to `production` pull request, or uses an open one.
 - Waits for CI. Merges with `--merge --admin`. Keeps the `staging` branch.
 - Calculates the next tag with `scripts/next-release-tag.sh`.
@@ -126,7 +128,7 @@ All the skills use the GitHub CLI. Set up these items before you start a release
 **Requirements**
 
 - `gh` with the `repo` scope.
-- Permission to merge into `production` (bypass list) and publish releases.
+- Permission to merge into `production` and `staging` (bypass list) and publish releases.
 - Permission to edit issues in `m2ms/fragalysis-frontend`.
 - `python3` (runs `skills/release-staging/scripts/record_release_version.py`).
 - The ticket must be in the **Releases** swimlane and have a title in parentheses.

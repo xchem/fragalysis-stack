@@ -47,7 +47,7 @@ clear "yes" from the user:
 - `production` is protected and needs 1 approving review. The `claude-im`
   bot account is in the bypass list. Only `gh pr merge --admin` uses the
   bypass. A PR that shows `BLOCKED` / `REVIEW_REQUIRED` is normal. See the
-  `release-staging` skill (step 5) for the full explanation.
+  `release-staging` skill (step 6) for the full explanation.
 - The **check back-merge** workflow fails a PR to `production` if
   `production` has a commit that is not on the PR branch. Thus `security`
   must not be behind `production` (step 1).
