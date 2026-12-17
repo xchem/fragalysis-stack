@@ -109,6 +109,37 @@ class PluginContentTest(unittest.TestCase):
                 self.assertNotIn(marker, text, f"{path}: {marker}")
 
 
+class ReleaseStagingSkillTest(unittest.TestCase):
+    """The back-merge and the step numbers of the release-staging skill."""
+
+    def setUp(self):
+        skill = PLUGIN_DIR / "skills" / "release-staging" / "SKILL.md"
+        self.text = skill.read_text(encoding="utf-8")
+        self.steps = re.findall(r"^### (\d+)\. (.+)$", self.text, re.MULTILINE)
+
+    def test_steps_are_numbered_in_order(self):
+        numbers = [int(number) for number, _ in self.steps]
+        self.assertEqual(numbers, list(range(1, len(numbers) + 1)))
+
+    def test_step_references_exist(self):
+        last = len(self.steps)
+        for number in re.findall(r"\bstep (\d+)", self.text, re.IGNORECASE):
+            self.assertLessEqual(int(number), last)
+
+    def test_back_merge_is_before_the_release_pull_request(self):
+        back_merge = self.text.find("--base staging --head production")
+        release = self.text.find("--base production --head staging \\")
+        self.assertGreater(back_merge, 0)
+        self.assertGreater(release, back_merge)
+
+    def test_no_merge_command_deletes_a_branch(self):
+        merges = re.findall(r"^gh pr merge .*(?:\\\n.*)*", self.text, re.MULTILINE)
+        self.assertEqual(len(merges), 2)
+        for merge in merges:
+            self.assertIn("--merge", merge)
+            self.assertNotIn("--delete-branch", merge)
+
+
 class ReleaseSkillsGuideTest(unittest.TestCase):
 
     def test_guide_present(self):
